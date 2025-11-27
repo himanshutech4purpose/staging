@@ -5,10 +5,13 @@ services:
       hostname: changedetection
       volumes:
         - changedetection-data:/datastore
+      # Allow access to host machine's localhost
+      extra_hosts:
+        - "host.docker.internal:host-gateway"
 # Configurable proxy list support, see https://github.com/dgtlmoon/changedetection.io/wiki/Proxy-configuration#proxy-list-support
 #        - ./proxies.json:/datastore/proxies.json
 
-  #    environment:
+      environment:
   #        Default listening port, can also be changed with the -p option (not to be confused with ports: below)
   #      - PORT=5000
   #
@@ -18,7 +21,7 @@ services:
   #
   #
   #       Uncomment below and the "sockpuppetbrowser" to use a real Chrome browser (It uses the "playwright" protocol)
-  #      - PLAYWRIGHT_DRIVER_URL=ws://browser-sockpuppet-chrome:3000
+        - PLAYWRIGHT_DRIVER_URL=ws://browser-sockpuppet-chrome:3000
   #
   #
   #       Alternative WebDriver/selenium URL, do not use "'s or 's! (old, deprecated, does not support screenshots very well)
@@ -95,25 +98,64 @@ services:
      
      # If WEBDRIVER or PLAYWRIGHT are enabled, changedetection container depends on that
      # and must wait before starting (substitute "browser-chrome" with "playwright-chrome" if last one is used)
-#      depends_on:
-#          browser-sockpuppet-chrome:
-#              condition: service_started
+      depends_on:
+          browser-sockpuppet-chrome:
+              condition: service_started
 
 
      # Sockpuppetbrowser is basically chrome wrapped in an API for allowing fast fetching of web-pages.
      # RECOMMENDED FOR FETCHING PAGES WITH CHROME, be sure to enable the "PLAYWRIGHT_DRIVER_URL" env variable in the main changedetection container
-#    browser-sockpuppet-chrome:
-#        hostname: browser-sockpuppet-chrome
-#        image: dgtlmoon/sockpuppetbrowser:latest
-#        cap_add:
-#            - SYS_ADMIN
-## SYS_ADMIN might be too much, but it can be needed on your platform https://github.com/puppeteer/puppeteer/blob/main/docs/troubleshooting.md#running-puppeteer-on-gitlabci
-#        restart: unless-stopped
-#        environment:
-#            - SCREEN_WIDTH=1920
-#            - SCREEN_HEIGHT=1024
-#            - SCREEN_DEPTH=16
-#            - MAX_CONCURRENT_CHROME_PROCESSES=10
+    browser-sockpuppet-chrome:
+        hostname: browser-sockpuppet-chrome
+        image: dgtlmoon/sockpuppetbrowser:latest
+        cap_add:
+            - SYS_ADMIN
+# SYS_ADMIN might be too much, but it can be needed on your platform https://github.com/puppeteer/puppeteer/blob/main/docs/troubleshooting.md#running-puppeteer-on-gitlabci
+        restart: unless-stopped
+        # Allow access to host machine's localhost
+        extra_hosts:
+          - "host.docker.internal:host-gateway"
+        environment:
+            - SCREEN_WIDTH=1920
+            - SCREEN_HEIGHT=1024
+            - SCREEN_DEPTH=16
+            - MAX_CONCURRENT_CHROME_PROCESSES=10
+
+    # React app for price tracking demo
+    react-app:
+        hostname: react-app
+        build:
+            context: ./react-app
+            dockerfile: Dockerfile
+        container_name: react-app
+        ports:
+            - 127.0.0.1:5173:5173
+        restart: unless-stopped
+        volumes:
+            - ./react-app:/app
+            - /app/node_modules
+
+    # LangGraph workflow for automatic scraper refactoring
+    langgraph:
+        hostname: langgraph
+        build:
+            context: ./langgraph
+            dockerfile: Dockerfile
+        container_name: langgraph
+        restart: unless-stopped
+        ports:
+            - 127.0.0.1:8501:8501
+        environment:
+            - MONITOR_URL=http://react-app:5173
+            - CHANGEDETECTION_API_URL=http://changedetection:5000
+            # - CHANGEDETECTION_API_KEY=${CHANGEDETECTION_API_KEY:-}
+            # - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+        volumes:
+            - ./langgraph:/app
+        env_file: ".env"
+        depends_on:
+            - changedetection
+            - react-app
 
      # Used for fetching pages via Playwright+Chrome where you need Javascript support.
      # Note: Works well but is deprecated, does not fetch full page screenshots (doesnt work with Visual Selector)
